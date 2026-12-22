@@ -3,16 +3,13 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { getBooking, initiatePayment, type Booking } from "@/lib/bookings";
-import { isConfirming } from "@/lib/is-confirming";
+import { FAST_POLLS, isConfirming, pollDelay } from "@/lib/is-confirming";
 import { formatPrice } from "@/lib/series";
-
-const POLL_MS = 2000;
-const MAX_POLLS = 15;
 
 const MESSAGES = {
   pending: { title: "Ready to pay", text: "Your details are saved. Pay to confirm the booking.", button: "Pay Now" },
   awaiting_payment: { title: "Payment not finished", text: "Continue where you stopped. You will not be charged twice.", button: "Continue payment" },
-  late: { title: "Still confirming your payment", text: "The bank is taking longer than usual. If you already paid, you will not be charged again.", button: "Check again" },
+  late: { title: "Still confirming your payment", text: "The bank is taking longer than usual. This page updates by itself. If you already paid, you will not be charged again.", button: "Check again" },
   paid: { title: "Booking confirmed", text: "Your payment arrived. We will deliver the set to your address.", button: "" },
   expired: { title: "Payment time ran out", text: "The payment page closed before you paid. Start again when you are ready.", button: "Try again" },
   failed: { title: "Payment did not go through", text: "You were not charged for this booking. Try again or use another card.", button: "Try again" },
@@ -34,7 +31,8 @@ export function BookingStatus({ id, tapId }: { id: string; tapId?: string }) {
   }, [id]);
 
   const awaitingWebhook = booking != null && isConfirming(booking, tapId);
-  const confirming = awaitingWebhook && polls < MAX_POLLS;
+  const confirming = awaitingWebhook && polls < FAST_POLLS;
+  const nextPoll = awaitingWebhook ? pollDelay(polls) : null;
 
   useEffect(() => {
     const first = setTimeout(load, 0);
@@ -52,13 +50,13 @@ export function BookingStatus({ id, tapId }: { id: string; tapId?: string }) {
   }, [load]);
 
   useEffect(() => {
-    if (!confirming) return;
+    if (nextPoll === null) return;
     const timer = setTimeout(async () => {
       await load();
       setPolls((count) => count + 1);
-    }, POLL_MS);
+    }, nextPoll);
     return () => clearTimeout(timer);
-  }, [confirming, polls, load]);
+  }, [nextPoll, polls, load]);
 
   async function pay() {
     if (busy) return;
