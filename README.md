@@ -7,13 +7,26 @@ Buy a complete book series in one booking. Next.js, Supabase and Tap Payments, p
 1. The booking form saves a row in `bookings`. A database trigger copies the price, so the browser never sends one.
 2. **Pay Now** calls the `initiate-payment` edge function. It creates a Tap charge and the browser opens Tap's page.
 3. Tap calls the `payment-webhook` edge function. It checks the signature, asks Tap for the charge, compares the amount, then sets `paid`, `failed` or `expired`.
-4. The customer returns to `/bookings/[id]`, which only reads the status.
+4. The customer returns to `/bookings/[id]`, which only reads the status. It updates live through Supabase Realtime, and also checks by itself for a few minutes in case the live connection fails.
+5. Every 5 minutes a database job sets `expired` on checkouts that were abandoned for 40 minutes.
 
-`payment_status`: `pending` (not started) → `awaiting_payment` (Tap page opened) → `paid`, `failed` or `expired`. The last two can be tried again.
+`payment_status`: `pending` (not started) → `awaiting_payment` (Tap page opened) → `paid`, `failed` or `expired`. The last two can be tried again. A `paid` booking can become `refunded`.
 
 Tap has no webhook setting to fill in here: every charge sends the webhook URL in `post.url` (see `createCharge`), built from the project's own URL.
 
 Browser users have no permission to write `payment_status` (see the grants in `supabase/migrations`). Only the edge functions do.
+
+Every change of `payment_status` adds a row to `payment_events` with its source: `checkout` (the customer pressed pay), `webhook`, `cron` or `refund`. A database trigger writes it. A change made by hand in the dashboard is logged too, but with the source of the change before it, unless you also set `status_source`.
+
+## Admin and refunds
+
+`/admin` shows the newest 100 bookings with their payment history, and refunds paid ones in full. The `refund-booking` edge function checks that the caller is an admin, asks Tap for the refund, and sets `refunded` only when Tap confirms it.
+
+To add an admin, create a user with an email and password in the dashboard (**Authentication → Users**), copy the user's id, and run this in the SQL editor:
+
+```sql
+insert into public.admins values ('<user id>');
+```
 
 ## Run it locally
 

@@ -3,7 +3,7 @@ import { supabase } from "./supabase";
 export type Booking = {
   id: string;
   amount: number;
-  payment_status: "pending" | "awaiting_payment" | "paid" | "failed" | "expired";
+  payment_status: "pending" | "awaiting_payment" | "paid" | "failed" | "expired" | "refunded";
   tap_charge_id: string | null;
   customer_name: string;
   address: string;
@@ -39,6 +39,15 @@ export async function getBooking(id: string): Promise<Booking | null> {
     .overrideTypes<Booking, { merge: false }>();
   if (error) throw error;
   return data;
+}
+
+// Calls onChange when the booking changes, and after every reconnect, because changes in between are not sent again.
+export function watchBooking(id: string, onChange: () => void): () => void {
+  const channel = supabase
+    .channel(`booking-${id}`)
+    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "bookings", filter: `id=eq.${id}` }, onChange)
+    .subscribe((status) => { if (status === "SUBSCRIBED") onChange(); });
+  return () => void supabase.removeChannel(channel);
 }
 
 // Returns the Tap page to open, or null when the booking turns out to be paid already.

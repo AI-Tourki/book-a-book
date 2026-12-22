@@ -1,7 +1,7 @@
 // Local stand-in for Tap, because the real one cannot reach localhost. Never deployed.
 import { createHmac, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
-import { signatureText, type TapCharge } from "../supabase/functions/_shared/tap.ts";
+import { signatureText, type TapCharge, type TapRefund } from "../supabase/functions/_shared/tap.ts";
 
 export const PORT = 8787;
 export const SECRET_KEY = "sk_test_local_fake";
@@ -10,6 +10,9 @@ const WEBHOOK_URL = "http://127.0.0.1:54321/functions/v1/payment-webhook";
 type FakeCharge = TapCharge & { redirect: { url: string } };
 export const charges = new Map<string, FakeCharge>();
 const chargeIdByKey = new Map<string, string>();
+export const refunds = new Map<string, TapRefund>();
+const refundIdByKey = new Map<string, string>();
+export const nextRefund = { status: "REFUNDED" }; // tests change this
 
 export const sign = (charge: TapCharge) =>
   createHmac("sha256", SECRET_KEY).update(signatureText(charge)).digest("hex");
@@ -38,6 +41,25 @@ function createCharge(body: Record<string, unknown> & { reference: { idempotent:
   return charge;
 }
 
+// Like the real Tap: the same key returns the same refund, and a refunded charge cannot be refunded again.
+function createRefund(body: TapRefund & { reference: { idempotent: string } }): TapRefund | null {
+  const existing = refunds.get(refundIdByKey.get(body.reference.idempotent) ?? "");
+  if (existing) return existing;
+  const charge = charges.get(body.charge_id);
+  const refunded = [...refunds.values()].some((other) => other.charge_id === body.charge_id && other.status === "REFUNDED");
+  if (charge?.status !== "CAPTURED" || refunded) return null;
+  const refund = {
+    ...body,
+    id: `re_TS${randomUUID()}`,
+    status: nextRefund.status,
+    created: String(Date.now()),
+    reference: { ...body.reference, gateway: "gw_2", payment: "pay_2" },
+  };
+  refunds.set(refund.id, refund);
+  refundIdByKey.set(body.reference.idempotent, refund.id);
+  return refund;
+}
+
 const page = (charge: FakeCharge) => `<!doctype html><meta name="viewport" content="width=device-width">
 <title>Fake Tap</title><body style="font:18px system-ui;max-width:24rem;margin:4rem auto;padding:0 1rem">
 <h1>Fake Tap checkout</h1><p>${charge.amount.toFixed(3)} ${charge.currency} (${charge.status})</p>
@@ -49,12 +71,18 @@ export const server = createServer(async (req, res) => {
     const [, root, id = "", status] = (req.url ?? "").split("?")[0].split("/");
     const charge = charges.get(id);
 
-    if (root === "charges" && req.headers.authorization !== `Bearer ${SECRET_KEY}`) {
+    if (["charges", "refunds"].includes(root) && req.headers.authorization !== `Bearer ${SECRET_KEY}`) {
       res.writeHead(401).end();
     } else if (root === "charges" && req.method === "POST") {
       let body = "";
       for await (const chunk of req) body += chunk;
       res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(createCharge(JSON.parse(body))));
+    } else if (root === "refunds") {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      const refund = req.method === "POST" ? createRefund(JSON.parse(body)) : refunds.get(id);
+      res.writeHead(refund ? 200 : 400, { "Content-Type": "application/json" })
+        .end(JSON.stringify(refund ?? { errors: [{ code: "1161" }] }));
     } else if (!charge) {
       res.writeHead(404).end("Not found");
     } else if (root === "charges") {

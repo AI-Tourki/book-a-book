@@ -7,7 +7,10 @@ export type TapCharge = {
   currency: string;
   reference?: { gateway?: string; payment?: string; order?: string };
   transaction?: { created?: string; url?: string };
+  created?: string; // refunds carry the date here, charges inside `transaction`
 };
+
+export type TapRefund = TapCharge & { charge_id: string };
 
 export const CURRENCY = "KWD";
 export const CHECKOUT_MINUTES = 30;
@@ -23,7 +26,7 @@ export function signatureText(charge: TapCharge): string {
     `x_gateway_reference${charge.reference?.gateway ?? ""}`,
     `x_payment_reference${charge.reference?.payment ?? ""}`,
     `x_status${charge.status}`,
-    `x_created${charge.transaction?.created ?? ""}`,
+    `x_created${charge.transaction?.created ?? charge.created ?? ""}`,
   ].join("");
 }
 
@@ -47,6 +50,12 @@ export function chargeOutcome(status: string): "paid" | "failed" | "expired" | "
   if (EXPIRED.includes(status)) return "expired";
   // A status we have never seen stays open: guessing "failed" could lead to a second charge.
   return FAILED.includes(status) ? "failed" : "open";
+}
+
+export function refundOutcome(status: string): "refunded" | "refused" | "open" {
+  if (status === "REFUNDED") return "refunded";
+  // Anything else, like PENDING, stays open: guessing "refused" could lead to a second refund.
+  return ["DECLINED", "FAILED", "RESTRICTED", "REJECTED"].includes(status) ? "refused" : "open";
 }
 
 export function isExpired(charge: TapCharge, now = Date.now()): boolean {

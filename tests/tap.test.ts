@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
-import { chargeOutcome, isExpired, isValidSignature, matchesPrice } from "../supabase/functions/_shared/tap.ts";
+import { chargeOutcome, isExpired, isValidSignature, matchesPrice, refundOutcome } from "../supabase/functions/_shared/tap.ts";
 
 const charge = {
   id: "chg_1",
@@ -43,4 +43,17 @@ test("should reject a charge when the amount or currency differs", () => {
   assert.equal(matchesPrice(charge, 24.5), true);
   assert.equal(matchesPrice(charge, 24.501), false);
   assert.equal(matchesPrice({ ...charge, currency: "USD" }, 24.5), false);
+});
+
+test("should accept a refund signature, whose date sits outside `transaction`", async () => {
+  const refund = { ...charge, id: "re_1", status: "REFUNDED", transaction: {}, created: "1700000000001" };
+  const refundText = "x_idre_1x_amount24.500x_currencyKWDx_gateway_referencegwx_payment_referencepayx_statusREFUNDEDx_created1700000000001";
+  assert.equal(await isValidSignature(refund, createHmac("sha256", "secret").update(refundText).digest("hex"), "secret"), true);
+});
+
+test("should keep a refund open when the status is not final or not known", () => {
+  assert.equal(refundOutcome("REFUNDED"), "refunded");
+  assert.equal(refundOutcome("DECLINED"), "refused");
+  assert.equal(refundOutcome("PENDING"), "open");
+  assert.equal(refundOutcome("TIMED_OUT"), "open");
 });

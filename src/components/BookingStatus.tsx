@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { getBooking, initiatePayment, type Booking } from "@/lib/bookings";
+import { getBooking, initiatePayment, watchBooking, type Booking } from "@/lib/bookings";
 import { FAST_POLLS, isConfirming, pollDelay } from "@/lib/is-confirming";
 import { formatPrice } from "@/lib/series";
 
@@ -11,6 +11,7 @@ const MESSAGES = {
   awaiting_payment: { title: "Payment not finished", text: "Continue where you stopped. You will not be charged twice.", button: "Continue payment" },
   late: { title: "Still confirming your payment", text: "The bank is taking longer than usual. This page updates by itself. If you already paid, you will not be charged again.", button: "Check again" },
   paid: { title: "Booking confirmed", text: "Your payment arrived. We will deliver the set to your address.", button: "" },
+  refunded: { title: "Payment refunded", text: "We sent your money back. Your bank decides how soon it appears in your account.", button: "" },
   expired: { title: "Payment time ran out", text: "The payment page closed before you paid. Start again when you are ready.", button: "Try again" },
   failed: { title: "Payment did not go through", text: "You were not charged for this booking. Try again or use another card.", button: "Try again" },
 };
@@ -49,6 +50,9 @@ export function BookingStatus({ id, tapId }: { id: string; tapId?: string }) {
     };
   }, [load]);
 
+  useEffect(() => watchBooking(id, load), [id, load]);
+
+  // A backup for when the live connection fails, for example on a weak network.
   useEffect(() => {
     if (nextPoll === null) return;
     const timer = setTimeout(async () => {
@@ -103,7 +107,7 @@ export function BookingStatus({ id, tapId }: { id: string; tapId?: string }) {
       {message.button && !confirming && (
         <button onClick={pay} disabled={busy} className="button">{busy ? "One moment…" : message.button}</button>
       )}
-      {booking.payment_status === "paid" && <Link href="/" className="button">See all series</Link>}
+      {!message.button && <Link href="/" className="button">See all series</Link>}
     </>
   );
 }
