@@ -1,5 +1,5 @@
 import { withSupabase } from "npm:@supabase/server@1.10.0";
-import { applyCharge, getCharge, requireEnv } from "../_shared/payments.ts";
+import { applyCharge, applyRefund, getCharge, getRefund, requireEnv } from "../_shared/payments.ts";
 import { isValidSignature, type TapCharge } from "../_shared/tap.ts";
 
 Deno.serve(withSupabase({ auth: "none" }, async (req, ctx) => {
@@ -13,8 +13,9 @@ Deno.serve(withSupabase({ auth: "none" }, async (req, ctx) => {
       return Response.json({ error: "Invalid signature" }, { status: 401 });
     }
 
-    // The signature does not cover reference.order, so ask Tap for the real charge.
-    await applyCharge(ctx.supabaseAdmin, await getCharge(claimed.id));
+    // The signature does not cover reference.order, so ask Tap for the real charge or refund.
+    if (claimed.id.startsWith("re_")) await applyRefund(ctx.supabaseAdmin, await getRefund(claimed.id));
+    else await applyCharge(ctx.supabaseAdmin, await getCharge(claimed.id), "webhook");
     return Response.json({ received: true });
   } catch (error) {
     console.error(error);
