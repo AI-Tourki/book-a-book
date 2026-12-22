@@ -1,0 +1,28 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-paper: #f7f5f0;
+  --color-ink: #24211d;
+  --color-danger: #a3271c;
+  --font-sans: var(--font-geist);
+  --font-serif: var(--font-caslon);
+}
+
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 3px;
+}
+
+@layer components {
+  .heading {
+    @apply font-serif text-3xl leading-tight text-balance;
+  }
+  .button {
+    @apply inline-flex min-h-12 cursor-pointer items-center justify-center rounded bg-ink px-6 text-paper transition-opacity hover:opacity-85 active:opacity-70 disabled:cursor-wait disabled:opacity-60;
+  }
+}
